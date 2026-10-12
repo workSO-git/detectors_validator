@@ -322,8 +322,9 @@ def detect_camera_rois_v6_ultra(img: np.ndarray) -> List[CameraRegion]:
     is_true_divider = seam_fraction_c(img) > 0.60
     k_div = max(25, int(h * 0.25))
     t_div = (sobel_x[:, cx-12:cx+12] > 25).astype(np.uint8) * 255 if w >= 24 else np.zeros((h, 0), dtype=np.uint8)
-    ln_div = cv2.morphologyEx(t_div, cv2.MORPH_OPEN,
-                              cv2.getStructuringElement(cv2.MORPH_RECT, (1, k_div))) if t_div.size > 0 else np.zeros((h, 0), dtype=np.uint8)
+    t_dil = cv2.dilate(t_div, cv2.getStructuringElement(cv2.MORPH_RECT, (3, 1))) if t_div.size > 0 else t_div
+    ln_div = cv2.morphologyEx(t_dil, cv2.MORPH_OPEN,
+                              cv2.getStructuringElement(cv2.MORPH_RECT, (1, k_div))) if t_dil.size > 0 else np.zeros((h, 0), dtype=np.uint8)
 
     top_white_bar = (row_means[:15].mean() > 180 and mono_row[:15].mean() > 0.40)
     top_offset = 25 if top_white_bar else 0
@@ -521,10 +522,12 @@ def detect_camera_rois_v6_ultra(img: np.ndarray) -> List[CameraRegion]:
                 bot_y = r + 1
 
     # MULTI-CAM LAYOUT BRANCH
-    if (right_x - left_x) > 800 and is_true_divider:
+    if (right_x - left_x) > max(400, int(w * 0.65)) and is_true_divider:
         div_col = (ln_div > 0).any(axis=1) if ln_div.size > 0 else np.zeros(h, dtype=bool)
         div_indices = np.where(div_col)[0]
-        valid_div = [idx for idx in div_indices if 120 <= idx <= 250]
+        min_div_y = max(30, int(h * 0.08))
+        max_div_y = int(h * 0.40)
+        valid_div = [idx for idx in div_indices if min_div_y <= idx <= max_div_y]
         if valid_div:
             top_y = int(valid_div[0])
 

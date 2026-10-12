@@ -246,7 +246,7 @@ def refine_cell_y_v7(img: np.ndarray, cell_x: int, cell_w: int, default_top: int
     row_means = sub_gray.mean(axis=1)
 
     sub_sobel_y = pre_sobel_y[:, cell_x:cell_x + cell_w] if pre_sobel_y is not None else np.abs(cv2.Sobel(sub_gray, cv2.CV_64F, 0, 1, ksize=3))
-    kernel_h = cv2.getStructuringElement(cv2.MORPH_RECT, (max(10, int(cell_w * 0.40)), 1))
+    kernel_h = cv2.getStructuringElement(cv2.MORPH_RECT, (max(10, int(cell_w * 0.20)), 1))
     lines_h = cv2.morphologyEx((sub_sobel_y > 35).astype(np.uint8) * 255, cv2.MORPH_OPEN, kernel_h)
     h_line_dens = (lines_h > 0).mean(axis=1)
 
@@ -281,9 +281,9 @@ def refine_cell_y_v7(img: np.ndarray, cell_x: int, cell_w: int, default_top: int
         post_mono = span_mean(cum_mono, r, min(h, r + 20))
         mono_drop = max(0.0, pre_mono - post_mono)
 
-        # Option 2: If default_top is locked from a vertical split divider (default_top >= 35),
-        # ignore deeper horizontal candidates r > default_top + 15 as internal scene horizons!
-        if default_top >= 35 and r > default_top + 15 and line < 0.40:
+        if line < 0.05 and mono_drop < 0.12 and not (pre_std < 1.5 and post_std > 5.0):
+            continue
+        if default_top > 50 and abs(r - default_top) > 45 and line < 0.40:
             continue
         if default_top > 50 and r < default_top - 25:
             continue
@@ -410,8 +410,9 @@ def detect_camera_rois_v7(img: np.ndarray, use_downsample: bool = False, target_
     is_true_divider = seam_fraction_c(img_proc) > 0.60
     k_div = max(25, int(h * 0.25))
     t_div = (sobel_x[:, cx-12:cx+12] > 25).astype(np.uint8) * 255 if w >= 24 else np.zeros((h, 0), dtype=np.uint8)
-    ln_div = cv2.morphologyEx(t_div, cv2.MORPH_OPEN,
-                              cv2.getStructuringElement(cv2.MORPH_RECT, (1, k_div))) if t_div.size > 0 else np.zeros((h, 0), dtype=np.uint8)
+    t_dil = cv2.dilate(t_div, cv2.getStructuringElement(cv2.MORPH_RECT, (3, 1))) if t_div.size > 0 else t_div
+    ln_div = cv2.morphologyEx(t_dil, cv2.MORPH_OPEN,
+                              cv2.getStructuringElement(cv2.MORPH_RECT, (1, k_div))) if t_dil.size > 0 else np.zeros((h, 0), dtype=np.uint8)
 
     top_white_bar = (row_means[:15].mean() > 180 and mono_row[:15].mean() > 0.40)
     top_offset = 25 if top_white_bar else 0
@@ -550,10 +551,12 @@ def detect_camera_rois_v7(img: np.ndarray, use_downsample: bool = False, target_
                 bot_y = r + 1
 
     # MULTI-CAM LAYOUT BRANCH
-    if (right_x - left_x) > 800 and is_true_divider:
+    if (right_x - left_x) > max(400, int(w * 0.65)) and is_true_divider:
         div_col = (ln_div > 0).any(axis=1) if ln_div.size > 0 else np.zeros(h, dtype=bool)
         div_indices = np.where(div_col)[0]
-        valid_div = [idx for idx in div_indices if 120 <= idx <= 250]
+        min_div_y = max(30, int(h * 0.08))
+        max_div_y = int(h * 0.40)
+        valid_div = [idx for idx in div_indices if min_div_y <= idx <= max_div_y]
         if valid_div:
             top_y = int(valid_div[0])
 
