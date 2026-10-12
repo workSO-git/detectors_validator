@@ -77,7 +77,7 @@ def n_span_mean(cum: np.ndarray, start: int, end: int) -> float:
 @njit(fastmath=True)
 def numba_scan_top_boundary(
     h: int, row_stds: np.ndarray, row_means: np.ndarray, mono_row: np.ndarray, h_line_dens: np.ndarray,
-    h_line_dens_25: np.ndarray, gray_mean_row: np.ndarray, cum_std: np.ndarray, cum_mono: np.ndarray,
+    h_line_dens_25: np.ndarray, h_line_cov: np.ndarray, gray_mean_row: np.ndarray, cum_std: np.ndarray, cum_mono: np.ndarray,
     cum_mean: np.ndarray
 ) -> Tuple[int, float, float]:
     top_y = 0
@@ -104,6 +104,10 @@ def numba_scan_top_boundary(
 
         mono_drop = max(0.0, pre_mono - post_mono)
         is_outer_trans = (local_pre_std < 5.0 and post_std > 10.0 and r >= 35)
+
+        # Reject top candidates in top toolbar region r < 45 if there is no continuous horizontal frame line
+        if r < 45 and h_line_cov[r] < 0.25 and not is_outer_trans:
+            continue
 
         if line < 0.05 and mono_drop < 0.12 and not is_outer_trans:
             continue
@@ -201,8 +205,11 @@ def get_cell_activity(crop: np.ndarray) -> float:
     non_dark_ratio = float((gray > 35).mean())
     sobel_x = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
     sobel_y = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
-    edge_energy = float(np.mean(np.abs(sobel_x) + np.abs(sobel_y)))
-    return (std_dev * 0.7 + edge_energy * 0.3) * (0.2 + 0.8 * non_dark_ratio)
+    edge_detail = float(np.mean(np.abs(sobel_x) + np.abs(sobel_y)))
+    
+    # Penalize pitch-black / covered feeds that only contain sparse UI graphics (non_dark_ratio < 0.35)
+    dark_penalty = min(1.0, (non_dark_ratio / 0.35) ** 2) if non_dark_ratio < 0.35 else 1.0
+    return (std_dev * 0.6 + edge_detail * 1.5) * dark_penalty
 
 
 
@@ -478,15 +485,22 @@ def detect_camera_rois_v7(img: np.ndarray, use_downsample: bool = False, target_
                 best_right_score = score
                 right_x = c + 1
 
+    # 2.5 GRADIENT SIGN COHERENCE TOP SCAN & LONG LINE COVERAGE
+    coh_cands, coh_own = top_edge_scan(gray, left_x, right_x, min_step=2, zone=0.35)
+    coh_top_y = int(coh_cands[0]) if len(coh_cands) > 0 else 0
+
+    sub_w = max(50, right_x - left_x)
+    kernel_h_long = cv2.getStructuringElement(cv2.MORPH_RECT, (max(20, int(sub_w * 0.08)), 1))
+    lines_h_long = cv2.morphologyEx(thresh_y_35[:, left_x:right_x], cv2.MORPH_OPEN, kernel_h_long)
+    h_line_cov = (lines_h_long > 0).mean(axis=1)
+
     # 3. TOP BOUNDARY (Accelerated by Numba JIT)
     cum_row_means = make_cum(row_means)
     top_y, best_top_score, best_top_line = numba_scan_top_boundary(
-        h, row_stds, row_means, mono_row, h_line_dens, h_line_dens_25, row_means, cum_row_stds, cum_mono_row, cum_row_means
+        h, row_stds, row_means, mono_row, h_line_dens, h_line_dens_25, h_line_cov, row_means, cum_row_stds, cum_mono_row, cum_row_means
     )
 
-    # Refine top_y with Gradient Sign Coherence candidate if available
-    coh_cands, coh_own = top_edge_scan(gray, left_x, right_x, min_step=2, zone=0.35)
-    coh_top_y = int(coh_cands[0]) if len(coh_cands) > 0 else 0
+    # Refine top_y with Gradient Sign Coherence candidate if available and corrects a deep false horizon
     if coh_top_y > 0 and 20 <= coh_top_y <= 140:
         if best_top_score <= 0 or top_y > coh_top_y + 30:
             top_y = coh_top_y
@@ -678,7 +692,7 @@ def warm_up_v7():
     dummy_sobel = np.zeros((100, 100), dtype=np.float64)
     cum_std = np.pad(np.cumsum(dummy_sobel), (1, 0))
     cum_mono = np.pad(np.cumsum(dummy_mono), (1, 0))
-    numba_scan_top_boundary(100, dummy_sobel[:, 0], dummy_sobel[:, 0], dummy_mono[:, 0], dummy_sobel[:, 0], dummy_sobel[:, 0], dummy_sobel[:, 0], cum_std, cum_mono, cum_std)
+    numba_scan_top_boundary(100, dummy_sobel[:, 0], dummy_sobel[:, 0], dummy_mono[:, 0], dummy_sobel[:, 0], dummy_sobel[:, 0], dummy_sobel[:, 0], dummy_sobel[:, 0], cum_std, cum_mono, cum_std)
 
 
 if __name__ == "__main__":
