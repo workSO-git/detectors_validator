@@ -159,6 +159,53 @@ def safe_max(arr: np.ndarray) -> float:
     return float(arr.max()) if len(arr) > 0 else 0.0
 
 
+def seam_fraction_c(img: np.ndarray, half: int = 12, sep: int = 3, r0: float = 0.30, r1: float = 0.70,
+                    base: Tuple[int, int] = (20, 70), min_jump: float = 15.0, k: float = 2.5) -> float:
+    """
+    Evaluates the fraction of rows with a significant color/intensity jump across the center seam (cx ± half).
+    Calculates differences across all 3 color channels to capture seams between grayscale/IR and color feeds.
+    """
+    h, w = img.shape[:2]
+    cx = w // 2
+    lo, hi = cx - base[1] - sep, cx + base[1] + sep + 1
+    if lo < 0 or hi > w or h < 50:
+        return 0.0
+    a = img[int(h * r0):int(h * r1), max(0, lo):min(w, hi)].astype(np.int16)
+    if a.shape[0] == 0 or a.shape[1] < 2 * sep + 1:
+        return 0.0
+    off = max(0, lo)
+    diff = np.abs(a[:, 2 * sep:] - a[:, :-2 * sep])
+    D = diff.sum(axis=2) if diff.ndim == 3 else diff
+    centers = np.arange(D.shape[1]) + off + sep
+    d = np.abs(centers - cx)
+    base_mask = (d >= base[0]) & (d <= base[1])
+    if not base_mask.any():
+        return 0.0
+    T = np.median(D[:, base_mask], axis=1)   # норма текстури по рядках
+    thr = np.maximum(min_jump, k * T)[:, None]
+    center_mask = d <= half
+    if not center_mask.any():
+        return 0.0
+    return float((D[:, center_mask] > thr).mean(axis=0).max())
+
+
+def get_cell_activity(crop: np.ndarray) -> float:
+    """
+    Evaluates real visual activity / detail richness of a camera cell.
+    Combines standard deviation, Sobel edge detail, and penalizes pitch-black/dark empty views with UI graphics.
+    """
+    if crop is None or crop.size == 0:
+        return 0.0
+    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
+    std_dev = float(cv2.meanStdDev(gray)[1][0][0])
+    non_dark_ratio = float((gray > 35).mean())
+    sobel_x = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
+    sobel_y = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
+    edge_energy = float(np.mean(np.abs(sobel_x) + np.abs(sobel_y)))
+    return (std_dev * 0.7 + edge_energy * 0.3) * (0.2 + 0.8 * non_dark_ratio)
+
+
+
 def top_edge_scan(gray: np.ndarray, x1: int, x2: int, min_step: int = 2, zone: float = 0.35) -> Tuple[np.ndarray, np.ndarray]:
     """
     Scans top 35% rows for horizontal gradient sign coherence inside [x1, x2].
@@ -264,7 +311,7 @@ def refine_cell_y_v7(img: np.ndarray, cell_x: int, cell_w: int, default_top: int
 
     bot_y = default_bot if default_bot > 0 else h
     best_bot = -1.0
-    for r in range(h - 2, int(h * 0.60), -1):
+    for r in range(h - 2, int(h * 0.55), -1):
         pre_std = span_mean(cum_std, max(0, r - 20), r)
         post_std = span_mean(cum_std, r, h) if r < h - 1 else row_stds[-1]
         line = h_line_dens[r]
@@ -277,8 +324,11 @@ def refine_cell_y_v7(img: np.ndarray, cell_x: int, cell_w: int, default_top: int
             bot_y = r
             continue
 
-        if (post_mono > 0.50 or post_std < 12.0) and (mono_drop > 0.20 or line > 0.05 or pre_std > post_std + 5.0):
+        if (post_mono > 0.25 or post_std < 18.0 or line > 0.15) and (mono_drop > 0.15 or line > 0.05 or pre_std > post_std + 3.0):
             score = mono_drop * 10.0 + line * 200.0 + (pre_std - post_std) * 0.5
+            if line > 0.15 and best_bot > 0 and bot_y > r + 25:
+                score += 10.0
+
             if score > best_bot and score > 2.0:
                 best_bot = score
                 bot_y = r + 1
@@ -355,15 +405,13 @@ def detect_camera_rois_v7(img: np.ndarray, use_downsample: bool = False, target_
 
     has_side_pillars = (max_v_left > 0.40 or max_v_right > 0.40) and ((left_mono > 0.40 and left_mean < 35.0) or (right_mono > 0.40 and right_mean < 35.0))
 
-    kernel_v_25px = cv2.getStructuringElement(cv2.MORPH_RECT, (1, 25))
-    kernel_v_15px = cv2.getStructuringElement(cv2.MORPH_RECT, (1, 15))
-    thresh_x_25 = (sobel_x > 25).astype(np.uint8) * 255
-    lines_v_soft_25 = cv2.morphologyEx(thresh_x_25, cv2.MORPH_OPEN, kernel_v_25px)
-    lines_v_soft_15 = cv2.morphologyEx(thresh_x_25, cv2.MORPH_OPEN, kernel_v_15px)
-
-    center_v_soft_25 = float((lines_v_soft_25 > 0).mean(axis=0)[635:645].max()) if lines_v_soft_25.size > 0 and w >= 645 else 0.0
-    center_v_soft_15 = float((lines_v_soft_15 > 0).mean(axis=0)[635:645].max()) if lines_v_soft_15.size > 0 and w >= 645 else 0.0
-    is_true_divider = (center_v_soft_25 > 0.25) or (center_v_soft_15 > 0.25)
+    # перевірка розриву через шов між двома камерами за 3 каналами (частка рядків зі стрибком > 0.60)
+    cx = w // 2
+    is_true_divider = seam_fraction_c(img_proc) > 0.60
+    k_div = max(25, int(h * 0.25))
+    t_div = (sobel_x[:, cx-12:cx+12] > 25).astype(np.uint8) * 255 if w >= 24 else np.zeros((h, 0), dtype=np.uint8)
+    ln_div = cv2.morphologyEx(t_div, cv2.MORPH_OPEN,
+                              cv2.getStructuringElement(cv2.MORPH_RECT, (1, k_div))) if t_div.size > 0 else np.zeros((h, 0), dtype=np.uint8)
 
     top_white_bar = (row_means[:15].mean() > 180 and mono_row[:15].mean() > 0.40)
     top_offset = 25 if top_white_bar else 0
@@ -503,20 +551,23 @@ def detect_camera_rois_v7(img: np.ndarray, use_downsample: bool = False, target_
 
     # MULTI-CAM LAYOUT BRANCH
     if (right_x - left_x) > 800 and is_true_divider:
-        div_col = (lines_v_soft_15[:, 635:645] > 0).any(axis=1)
+        div_col = (ln_div > 0).any(axis=1) if ln_div.size > 0 else np.zeros(h, dtype=bool)
         div_indices = np.where(div_col)[0]
         valid_div = [idx for idx in div_indices if 120 <= idx <= 250]
         if valid_div:
             top_y = int(valid_div[0])
 
-        l_top_y, l_h = refine_cell_y_v7(img_proc, left_x, 640 - left_x, default_top=top_y, default_bot=bot_y, pre_gray=gray, pre_sobel_y=sobel_y, pre_mono_m=mono_m)
-        r_top_y, r_h = refine_cell_y_v7(img_proc, 640, right_x - 640, default_top=top_y, default_bot=bot_y, pre_gray=gray, pre_sobel_y=sobel_y, pre_mono_m=mono_m)
+        l_top_y, l_h = refine_cell_y_v7(img_proc, left_x, cx - left_x, default_top=top_y, default_bot=bot_y, pre_gray=gray, pre_sobel_y=sobel_y, pre_mono_m=mono_m)
+        r_top_y, r_h = refine_cell_y_v7(img_proc, cx, right_x - cx, default_top=top_y, default_bot=bot_y, pre_gray=gray, pre_sobel_y=sobel_y, pre_mono_m=mono_m)
 
         l_bot_y = l_top_y + l_h
         r_bot_y = r_top_y + r_h
 
-        left_act = float(gray[l_top_y:l_top_y+l_h, left_x:640].std())
-        right_act = float(gray[r_top_y:r_top_y+r_h, 640:right_x].std())
+        left_crop = gray[l_top_y:l_top_y+l_h, left_x:cx]
+        right_crop = gray[r_top_y:r_top_y+r_h, cx:right_x]
+
+        left_act = get_cell_activity(left_crop)
+        right_act = get_cell_activity(right_crop)
 
         # 1. Enforce shared top boundary across dual cameras when both/either active or difference is <=50px
         if abs(l_top_y - r_top_y) <= 50 or (left_act > 10.0 or right_act > 10.0):
@@ -539,8 +590,8 @@ def detect_camera_rois_v7(img: np.ndarray, use_downsample: bool = False, target_
             l_h = l_bot_y - l_top_y
             r_h = r_bot_y - r_top_y
 
-        cell_left = CameraRegion(x=left_x, y=l_top_y, w=640-left_x, h=l_h, area=(640-left_x)*l_h, activity=left_act, center_x=(left_x+640)/2.0, center_y=l_top_y+l_h/2.0, rank=1)
-        cell_right = CameraRegion(x=640, y=r_top_y, w=right_x-640, h=r_h, area=(right_x-640)*r_h, activity=right_act, center_x=(640+right_x)/2.0, center_y=r_top_y+r_h/2.0, rank=2)
+        cell_left = CameraRegion(x=left_x, y=l_top_y, w=cx-left_x, h=l_h, area=(cx-left_x)*l_h, activity=left_act, center_x=(left_x+cx)/2.0, center_y=l_top_y+l_h/2.0, rank=1)
+        cell_right = CameraRegion(x=cx, y=r_top_y, w=right_x-cx, h=r_h, area=(right_x-cx)*r_h, activity=right_act, center_x=(cx+right_x)/2.0, center_y=r_top_y+r_h/2.0, rank=2)
 
         # 3. Rank active camera: default cell_left, swap to cell_right if left is dark or right is significantly more active
         if (left_act < 15.0 and right_act > 30.0) or (right_act > left_act + 50.0):
@@ -577,7 +628,7 @@ def detect_camera_rois_v7(img: np.ndarray, use_downsample: bool = False, target_
                 main_h = main_h + (top_y - outer_y)
                 top_y = outer_y
 
-    act = float(gray[top_y:bot_y, left_x:right_x].std())
+    act = get_cell_activity(gray[top_y:bot_y, left_x:right_x])
     main_reg = CameraRegion(x=left_x, y=top_y, w=main_w, h=main_h, area=main_w*main_h, activity=act, center_x=(left_x+right_x)/2.0, center_y=(top_y+bot_y)/2.0, rank=1)
     rois = [main_reg]
     rois = _apply_smart_telemetry_guard(rois, gray, h, w)
