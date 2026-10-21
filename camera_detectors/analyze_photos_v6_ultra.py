@@ -255,7 +255,90 @@ def top_edge_scan(gray: np.ndarray, x1: int, x2: int, min_step: int = 2, zone: f
     return cand_indices + 1, own
 
 
-def detect_camera_rois_v6_ultra(img: np.ndarray) -> List[CameraRegion]:
+def _line_stat(img, side, i, a, b):
+    """median colour of one pixel line (row/col) over the central part [a:b)"""
+    if side in ("left", "right"):
+        return np.median(img[a:b, i].astype(np.int16), axis=0)
+    return np.median(img[i, a:b].astype(np.int16), axis=0)
+
+def _border_tail(img, roi, side, max_gap=40, black=30):
+    """Right/bottom edge close to the image border: walk inward from the border while
+    lines are black. If the very last line is NOT black -> content reaches the border."""
+    H, W = img.shape[:2]
+    if side == "right":
+        pos, border, a, b = roi.x + roi.w, W, roi.y + int(roi.h*.1), roi.y + roi.h - int(roi.h*.1)
+    else:
+        pos, border, a, b = roi.y + roi.h, H, roi.x + int(roi.w*.1), roi.x + roi.w - int(roi.w*.1)
+    if not (0 < border - pos <= max_gap):
+        return None
+    last = border - 1
+    if _line_stat(img, side, last, a, b).max() > black:
+        return border                      # content goes right to the image border
+    i = last
+    while i > pos and _line_stat(img, side, i, a, b).max() <= black:
+        i -= 1
+    return i + 1                            # first black line after the content
+
+def _snap_edge(img, roi, side, search=10, min_jump=4.0, keep_jump=8.0):
+    """Консервативне дошліфування ТІЛЬКИ для right/bottom:
+    - якщо біля поточної межі (±2 px) вже є виразний перепад -> нічого не чіпаємо;
+    - інакше шукаємо перепад лише ЗОВНІ (праворуч/нижче) в межах search px;
+    - вгору/вліво межа ніколи не зсувається."""
+    H, W = img.shape[:2]
+    x1, y1, x2, y2 = roi.x, roi.y, roi.x+roi.w, roi.y+roi.h
+    if side == "right":
+        a, b = y1+int(roi.h*.1), y2-int(roi.h*.1); pos = x2; lim = W
+    else:
+        a, b = x1+int(roi.w*.1), x2-int(roi.w*.1); pos = y2; lim = H
+    lo, hi = max(1, pos-2), min(lim-1, pos+search)
+    prof = np.array([_line_stat(img, side, i, a, b) for i in range(lo-1, hi+1)])
+    if len(prof) < 2:
+        return pos
+    d = np.abs(np.diff(prof, axis=0)).sum(axis=1)       # d[k]: крок між лінією lo-1+k та lo+k
+    idx = lo + np.arange(len(d))                        # перша лінія ПІСЛЯ кроку
+    near = np.abs(idx - pos) <= 2
+    if near.any() and d[near].max() >= keep_jump:       # межа вже на виразному краю
+        return pos
+    out = idx > pos
+    if not out.any() or d[out].max() < min_jump:
+        return pos
+    dd = np.where(out, d, 0)
+    return int(idx[int(np.argmax(dd))])
+
+def _set(roi, left, top, right, bottom):
+    roi.x, roi.y = left, top
+    roi.w, roi.h = max(1, right-left), max(1, bottom-top)
+    roi.area = roi.w*roi.h
+    roi.center_x, roi.center_y = left+roi.w/2.0, top+roi.h/2.0
+
+def _edge_strength(img, roi, pos):
+    H = img.shape[0]
+    if not (1 <= pos < H):
+        return 0.0
+    a, b = roi.x + int(roi.w*.1), roi.x + roi.w - int(roi.w*.1)
+    return float(np.abs(_line_stat(img, "bottom", pos, a, b)
+                        - _line_stat(img, "bottom", pos-1, a, b)).sum())
+
+def postprocess_rois(img, rois):
+    if len(rois) >= 2:
+        bots = [_snap_edge(img, r, "bottom") for r in rois]
+        if max(bots) - min(bots) <= 15:
+            shared = max(bots)
+        else:
+            st = [_edge_strength(img, r, b) for r, b in zip(rois, bots)]
+            shared = bots[int(np.argmax(st))]
+        for r in rois:
+            _set(r, r.x, r.y, r.x + r.w, shared)
+    elif len(rois) == 1:
+        r = rois[0]
+        right = _border_tail(img, r, "right");  right = r.x + r.w if right is None else right
+        bot = _border_tail(img, r, "bottom")
+        bot = _snap_edge(img, r, "bottom") if bot is None else bot
+        _set(r, r.x, r.y, right, bot)
+    return rois
+
+
+def _detect_camera_rois_raw(img: np.ndarray) -> List[CameraRegion]:
     """
     Fast CPU Single-Frame Camera ROI Detection (Version 6 Ultra).
     """
@@ -615,6 +698,11 @@ def detect_camera_rois_v6_ultra(img: np.ndarray) -> List[CameraRegion]:
     rois = [main_reg]
     rois = _apply_smart_telemetry_guard(rois, gray, h, w)
     return rois
+
+
+def detect_camera_rois_v6_ultra(img: np.ndarray) -> List[CameraRegion]:
+    rois = _detect_camera_rois_raw(img)
+    return postprocess_rois(img, rois)
 
 
 def _apply_smart_telemetry_guard(rois: List[CameraRegion], gray: np.ndarray, h: int, w: int) -> List[CameraRegion]:
