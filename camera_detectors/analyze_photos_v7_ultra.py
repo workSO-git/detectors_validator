@@ -504,6 +504,16 @@ def detect_camera_rois_v7(img: np.ndarray, use_downsample: bool = False, target_
     if coh_top_y > 0 and 20 <= coh_top_y <= 140:
         if best_top_score <= 0 or top_y > coh_top_y + 30:
             top_y = coh_top_y
+        elif (best_top_line < 0.05 and 45 <= top_y < coh_top_y <= top_y + 25):
+            # "Ghost" candidate: the scan fired on the bottom edge of a header bar, with no horizontal
+            # line, and the real edge (gradient coherence) lies a few px lower. Accept only when the
+            # strip between them is a dark gap and bright content starts right at coh_top_y.
+            gap = row_means[top_y:coh_top_y]
+            above = row_means[max(0, top_y - 8):top_y]
+            below = row_means[coh_top_y:min(h, coh_top_y + 5)]
+            if (gap.max() < 40.0 and below.mean() > gap.mean() + 40.0
+                    and above.mean() > gap.mean() + 5.0):
+                top_y = coh_top_y
 
     # Dynamic dark toolbar gap scanner (universal across image scales and UI layouts)
     max_top_search = int(h * 0.25)
