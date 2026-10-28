@@ -319,8 +319,58 @@ def _edge_strength(img, roi, pos):
     return float(np.abs(_line_stat(img, "bottom", pos, a, b)
                         - _line_stat(img, "bottom", pos-1, a, b)).sum())
 
+def _edge_clusters(img, x1, x2, lo, hi, min_diff=20, cov_thr=0.6):
+    """Повертає список (peak_row, first_row, last_row) для кожного повноширокого краю."""
+    seg = img[lo-1:hi+1, x1:x2].astype(np.int16)
+    D = np.abs(seg[1:] - seg[:-1]).sum(axis=2)       # D[k]: крок між lo-1+k і lo+k
+    cov = (D >= min_diff).mean(axis=1)
+    strength = np.median(D, axis=1)
+    rows = np.where(cov > cov_thr)[0]
+    clusters = []
+    for k in rows:
+        if clusters and k - clusters[-1][-1] <= 1:   # сусідні рядки = один розмитий край
+            clusters[-1].append(k)
+        else:
+            clusters.append([k])
+    out = []
+    for c in clusters:
+        peak = c[int(np.argmax(strength[c]))]
+        out.append((lo + peak, lo + c[0], lo + c[-1]))
+    return out
+
+def _gap_is_line(img, x1, x2, r_from, r_to, max_std=12.0):
+    """Проміжок між двома краями — однорідна смуга (лінія), а не контент відео."""
+    if r_to <= r_from:
+        return False
+    band = img[r_from:r_to, x1:x2].astype(np.float32)
+    # стандартне відхилення кольору вздовж рядка + однаковість між рядками
+    return float(band.std(axis=1).mean()) < max_std
+
+
+def _snap_top(img, roi, up=3, down=35, line_max=6, max_shift=40, bias=0, min_diff=14):
+    H = img.shape[0]
+    x1, x2 = roi.x + int(roi.w*.1), roi.x + roi.w - int(roi.w*.1)
+    y0 = roi.y
+    lo, hi = max(1, y0 - up), min(H - 1, y0 + down)
+    cl = _edge_clusters(img, x1, x2, lo, hi, min_diff=min_diff)
+    if not cl:
+        return y0
+    _, first, last = cl[0]
+    top = first + 1 if last > first else first      # перший рядок після розмитого краю
+    # лише ОДИН стрибок і лише через однорідну лінію
+    nxt = [c for c in cl[1:] if 2 <= c[1] - last <= line_max + 1]
+    if nxt and _gap_is_line(img, x1, x2, last + 1, nxt[0][1]):
+        top = nxt[0][1]
+    top += bias
+    return top if abs(top - y0) <= max_shift else y0
+    
 def postprocess_rois(img, rois):
+    for r in rois:
+        _set(r, r.x, _snap_top(img, r), r.x + r.w, r.y + r.h)
     if len(rois) >= 2:
+        top = max(r.y for r in rois)
+        for r in rois:
+            _set(r, r.x, top, r.x + r.w, r.y + r.h)
         bots = [_snap_edge(img, r, "bottom") for r in rois]
         if max(bots) - min(bots) <= 15:
             shared = max(bots)
