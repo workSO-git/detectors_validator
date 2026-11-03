@@ -66,6 +66,9 @@ def get_model_adapter(model_type, model_path, task, _depth_threshold=0.5, _depth
     elif model_type in ['camera', 'camera_roi']:
         from models.camera_adapter import CameraAdapter
         adapter = CameraAdapter(version=model_path, task=task)
+    elif model_type == 'camera_multitask':
+        from models.camera_multitask_adapter import CameraMultitaskAdapter
+        adapter = CameraMultitaskAdapter(task=task)
     else:
         raise ValueError(f"Unsupported model type: {model_type}")
         

@@ -29,6 +29,10 @@ class CameraAdapter(BaseModel):
             except Exception as e:
                 print(f"[CameraAdapter] Warmup v7 warning: {e}")
             self._single_fn = lambda img: detect_camera_rois_v7(img, use_downsample=False)
+        elif self.version == 'v6_clean':
+            from v6_clean import detect_camera_rois, VideoCameraDetector
+            self._video_detector = VideoCameraDetector()
+            self._single_fn = detect_camera_rois
         elif self.version == 'v6':
             from analyze_photos_v6_ultra import detect_camera_rois_v6_ultra, VideoCameraDetector
             self._video_detector = VideoCameraDetector()
@@ -62,7 +66,7 @@ class CameraAdapter(BaseModel):
             
         h, w = img.shape[:2]
         if self.is_video_mode and self._video_detector is not None:
-            regions = self._video_detector.process_frame(img, detector_fn=self._single_fn)
+            regions = self._video_detector.process_frame(img)
         else:
             regions = self._single_fn(img)
         

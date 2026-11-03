@@ -106,6 +106,20 @@ def _build_available_models():
 
     return [
         {
+            "id": "camera_v6_clean",
+            "name": "📷 Camera ROI Detector (v6 clean)",
+            "model_type": "camera",
+            "model_path": "v6_clean",
+            "task": "det",
+        },
+        {
+            "id": "camera_multitask",
+            "name": "📷 Camera Multitask (ROI v6 clean + DAY/THERMAL type)",
+            "model_type": "camera_multitask",
+            "model_path": "multitask",
+            "task": "det",
+        },
+        {
             "id": "camera_v7",
             "name": "📷 Camera ROI Detector (v7 Ultra)",
             "model_type": "camera",
