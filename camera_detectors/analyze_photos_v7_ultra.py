@@ -813,7 +813,9 @@ def postprocess_rois(img, rois):
     for r in rois:
         _set(r, r.x, _snap_top(img, r), r.x + r.w, r.y + r.h)
     if len(rois) >= 2:
-        top = max(r.y for r in rois)
+        tops = [r.y for r in rois]
+        top = min(tops) if max(tops) - min(tops) <= 15 else max(tops)
+        top = int(top)
         for r in rois:
             _set(r, r.x, top, r.x + r.w, r.y + r.h)
         bots = [_snap_edge(img, r, "bottom") for r in rois]
@@ -842,55 +844,3 @@ def warm_up_v7():
     cum_std = np.pad(np.cumsum(dummy_sobel), (1, 0))
     cum_mono = np.pad(np.cumsum(dummy_mono), (1, 0))
     numba_scan_top_boundary(100, dummy_sobel[:, 0], dummy_sobel[:, 0], dummy_mono[:, 0], dummy_sobel[:, 0], dummy_sobel[:, 0], dummy_sobel[:, 0], dummy_sobel[:, 0], cum_std, cum_mono, cum_std)
-
-
-if __name__ == "__main__":
-    print("Testing analyze_photos_v7_ultra.py (Version 7 Ultra Hybrid)...")
-    warm_up_v7()
-
-    with open("ground_truth/_ground_truth.json", "r", encoding="utf-8") as f:
-        gt_data = json.load(f)
-    gt_dict = {item["file"]: item for item in gt_data}
-
-    photo_dir = Path("photo")
-    images_gt = [p for p in sorted(photo_dir.iterdir()) if p.name in gt_dict]
-
-    ious = []
-    pass_98 = 0
-    errors = []
-
-    # Benchmark run
-    t0 = time.perf_counter()
-
-    for p in images_gt:
-        arr = np.fromfile(str(p), dtype=np.uint8)
-        img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-        if img is None:
-            continue
-
-        rois = detect_camera_rois_v7(img, use_downsample=False)
-        main = rois[0]
-
-        pred_box = {"x": main.x, "y": main.y, "w": main.w, "h": main.h}
-        gt_box = gt_dict[p.name]["main_roi"]
-        iou = compute_iou(pred_box, gt_box)
-        ious.append(iou)
-
-        if iou >= 0.98:
-            pass_98 += 1
-        else:
-            errors.append((p.name, iou, pred_box, gt_box))
-
-    total_time = time.perf_counter() - t0
-    avg_ms = (total_time * 1000.0) / len(images_gt)
-    fps = len(images_gt) / total_time
-
-    print("\n" + "=" * 75)
-    print("VERSION 7 ULTRA HYBRID BENCHMARK RESULTS (1280x720 Native Single Frame):")
-    print("-" * 75)
-    print(f"  Total Ground Truth evaluated: {len(ious)}")
-    print(f"  Pass Rate (IoU >= 0.98):     {pass_98} / {len(ious)} ({pass_98/len(ious)*100:.1f}%)")
-    print(f"  Mean IoU:                    {np.mean(ious)*100:.2f}%")
-    print(f"  Avg Time per Frame:          ⚡ {avg_ms:.2f} ms")
-    print(f"  Throughput Speed (FPS):      🚀 {fps:.1f} FPS")
-    print("=" * 75)

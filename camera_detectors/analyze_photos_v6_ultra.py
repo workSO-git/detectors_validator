@@ -368,7 +368,9 @@ def postprocess_rois(img, rois):
     for r in rois:
         _set(r, r.x, _snap_top(img, r), r.x + r.w, r.y + r.h)
     if len(rois) >= 2:
-        top = max(r.y for r in rois)
+        tops = [r.y for r in rois]
+        top = min(tops) if max(tops) - min(tops) <= 15 else max(tops)
+        top = int(top)
         for r in rois:
             _set(r, r.x, top, r.x + r.w, r.y + r.h)
         bots = [_snap_edge(img, r, "bottom") for r in rois]
