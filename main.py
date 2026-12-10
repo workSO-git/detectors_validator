@@ -69,6 +69,9 @@ def get_model_adapter(model_type, model_path, task, _depth_threshold=0.5, _depth
     elif model_type == 'camera_multitask':
         from models.camera_multitask_adapter import CameraMultitaskAdapter
         adapter = CameraMultitaskAdapter(task=task)
+    elif model_type == 'zoom':
+        from models.zoom_adapter import ZoomLabelAdapter
+        adapter = ZoomLabelAdapter(layout=model_path, task=task)
     else:
         raise ValueError(f"Unsupported model type: {model_type}")
         

@@ -768,3 +768,37 @@ body {
   pointer-events: none;
   user-select: none;
 }
+
+/* ── Zoom label output ───────────────────────────── */
+#zoom-panel {
+  display: flex;
+  gap: 14px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(80,220,80,0.04);
+  flex-shrink: 0;
+  height: 132px;
+  box-sizing: border-box;
+}
+.zp-main { min-width: 150px; display: flex; flex-direction: column; justify-content: center; }
+.zp-big-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.zp-big { font-size: 40px; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.zp-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.zp-sub b { color: var(--text); font-weight: 600; }
+.zp-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.zp-labels { display: flex; gap: 6px; flex-wrap: wrap; min-height: 22px; }
+.zp-chip { font-size: 12px; font-weight: 600; border: 1px solid; border-radius: 10px; padding: 1px 8px; background: rgba(0,0,0,.25); }
+.zp-chip small { font-weight: 400; opacity: .75; }
+.zp-none { font-size: 11px; color: var(--muted); }
+.zp-stale { color: #d29922; margin-left: 8px; }
+.zp-chart { flex: 1; width: 100%; min-height: 40px; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; }
+.zp-side { width: 230px; display: flex; flex-direction: column; min-height: 0; }
+.zp-side-head { display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: var(--muted); margin-bottom: 3px; }
+.zp-btn { font-size: 10px; padding: 1px 6px; background: #21262d; color: var(--text); border: 1px solid var(--border); border-radius: 4px; cursor: pointer; }
+.zp-log { flex: 1; overflow-y: auto; font-size: 11px; font-variant-numeric: tabular-nums; }
+.zp-row { display: grid; grid-template-columns: 82px 46px 1fr; gap: 4px; padding: 1px 2px; cursor: pointer; border-radius: 3px; }
+.zp-row:hover { background: rgba(88,166,255,0.12); }
+.zp-row b { color: #50dc50; }
+.zp-muted { color: var(--muted); font-size: 10px; }
+.zp-gen { color: #58a6ff; max-width: 420px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.zp-gen.failed, .zp-gen.needs_model { color: #d29922; }

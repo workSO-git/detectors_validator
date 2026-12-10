@@ -398,7 +398,8 @@ document.addEventListener('DOMContentLoaded', () => {
                             timeMs:   data.time_ms,
                             polygons: data.polygons,
                             processed: true,
-                            metrics: data.metrics || null
+                            metrics: data.metrics || null,
+                            zoom: data.zoom || null
                         });
                         
                         let icon = filesData[i].metricsOnly ? '📊' : '✅';
@@ -518,7 +519,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     timeMs:   data.time_ms,
                     polygons: data.polygons,
                     processed: true,
-                    metrics: data.metrics || null
+                    metrics: data.metrics || null,
+                    zoom: data.zoom || null
                 });
                 let icon = fdEntry.metricsOnly ? '📊' : '✅';
                 markDone(fdEntry.id, icon, 'Оброблено успішно');
@@ -537,6 +539,14 @@ document.addEventListener('DOMContentLoaded', () => {
             currentWs.send(JSON.stringify({ command: 'seek', frame: val }));
         }
     });
+
+    window.__zpSeek = (f) => {        // zoom panel: a row of its log -> that frame
+        videoSlider.value = f;
+        videoTimeEl.textContent = `${f} / ${totalFrames}`;
+        if (currentWs && currentWs.readyState === WebSocket.OPEN) {
+            currentWs.send(JSON.stringify({ command: 'seek', frame: f }));
+        }
+    };
 
     btnPlayPause.addEventListener('click', () => {
         if (!currentWs || currentWs.readyState !== WebSocket.OPEN) return;
@@ -570,6 +580,7 @@ document.addEventListener('DOMContentLoaded', () => {
         currentWs.onopen = () => {
             videoScrubberContainer.style.display = 'flex';
             resetLiveMetrics();
+            if (window.ZoomPanel) ZoomPanel.reset();
         };
 
         currentWs.onmessage = (event) => {
@@ -619,6 +630,8 @@ document.addEventListener('DOMContentLoaded', () => {
                         videoSlider.value = data.frame_idx;
                         videoTimeEl.textContent = `${data.frame_idx} / ${totalFrames}`;
                     }
+
+                    if (window.ZoomPanel) ZoomPanel.update(data.zoom, data.frame_idx, totalFrames);
 
                     const m = data.metrics;
                     if (!m) { resetLiveMetrics(); return; }
@@ -690,6 +703,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!fd) return;
 
         currentName.textContent = fd.file.name;
+        if (window.ZoomPanel && !fd.isVideo) ZoomPanel.show(fd.zoom);
 
         if (fd.isVideo) {
             metricPolygons.style.display = 'none';

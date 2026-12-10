@@ -8,3 +8,5 @@ external_paths:
   interface_investigation: "../Video_Interface_detection_investigation"
   # DINOv2 + MLP Head model weights (sky segmentation)
   dinov2_mlp_model: "../best_dinov2_mlp_model.pth"
+  # zoom_reader: the on-screen zoom label reader (zoomkit + data/glyph_<layout>*.npz)
+  zoom_reader: "../zoom_reader"

@@ -132,6 +132,30 @@
 
     </div>
 
+    <!-- Zoom label output (model "Zoom Label Reader") -->
+    <div id="zoom-panel" style="display:none;">
+      <div class="zp-main">
+        <div class="zp-big-label">🔍 Зум (стабільний)</div>
+        <div id="zp-value" class="zp-big">—</div>
+        <div class="zp-sub">кадр: <b id="zp-raw">—</b> · p <b id="zp-p">—</b></div>
+        <div class="zp-sub">інтерфейс: <b id="zp-layout">—</b></div>
+      </div>
+      <div class="zp-mid">
+        <div id="zp-labels" class="zp-labels"></div>
+        <div class="zp-sub">камери: <span id="zp-cams">—</span> <span id="zp-stale" class="zp-stale" style="display:none;"></span></div>
+        <div class="zp-sub zp-gen" id="zp-gen" style="display:none;"></div>
+        <canvas id="zp-chart" class="zp-chart" title="Зум по всьому відео (лог-шкала): лінія — стабільне значення, точки — читання кадру (червоні — p &lt; 0.99)"></canvas>
+      </div>
+      <div class="zp-side">
+        <div class="zp-side-head">
+          <span>Зміни (клік — перейти)</span>
+          <span><button id="zp-csv" class="zp-btn" title="Усі прочитані кадри в CSV">CSV</button>
+          <button id="zp-clear" class="zp-btn" title="Очистити історію">✕</button></span>
+        </div>
+        <div id="zp-log" class="zp-log"></div>
+      </div>
+    </div>
+
     <!-- Drop zone -->
     <div id="drop-zone">
       <div>
@@ -267,7 +291,8 @@
   </div><!-- /main -->
 
   <!-- v3: cache-bust to force fresh JS load -->
-  <script src="app.js?v=1003"></script>
+  <script src="zoom_panel.js?v=2"></script>
+  <script src="app.js?v=1004"></script>
 </body>
 
 </html>

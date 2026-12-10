@@ -249,6 +249,13 @@ def _build_available_models():
             "model_path": dinov2_3class,
             "task": "seg",
         },
+        {
+            "id": "zoom_label",
+            "name": "🔍 Zoom Label Reader (zoom_reader, auto layout)",
+            "model_type": "zoom",
+            "model_path": "auto",
+            "task": "det",
+        },
     ]
 AVAILABLE_MODELS = _build_available_models()
 
@@ -465,7 +472,8 @@ async def process_image(
                 "time_ms":  round(inf_time, 2),
                 "polygons": num_objects,
                 "filename": file.filename,
-                "metrics":  None
+                "metrics":  None,
+                "zoom":     getattr(model, 'last_zoom', None),
             }
         else:
             response = {
@@ -476,7 +484,8 @@ async def process_image(
                 "time_ms":     round(inf_time, 2),
                 "polygons":    num_objects,
                 "filename":    file.filename,
-                "metrics":     None
+                "metrics":     None,
+                "zoom":        getattr(model, 'last_zoom', None),
             }
 
         # If labels_dir is provided, evaluate vs GT
@@ -904,7 +913,8 @@ async def websocket_video(websocket: WebSocket, path: str):
                 "fps": round(fps, 1),
                 "time_ms": round(inf_time, 2),
                 "frame_idx": frame_idx,
-                "metrics": metrics_payload
+                "metrics": metrics_payload,
+                "zoom": getattr(model, 'last_zoom', None),
             })
             
             if re_pause_after:
